@@ -1,14 +1,25 @@
+
 const { default: TelegramBot } = require("node-telegram-bot-api");
+const express = require("express");
 const cartoons = require("./cartoons");
 const path = require("path");
 const fs = require("fs");
 
 const token = process.env.TOKEN;
+const baseUrl = process.env.WEBHOOK_URL?.replace(/\/$/, "");
 
-const bot = new TelegramBot(token, {
-    polling: true
-});
+if (!token || !baseUrl) {
+    throw new Error("TOKEN yoki WEBHOOK_URL topilmadi!");
+}
 
+const bot = new TelegramBot(token);
+const app = express();
+
+app.use(express.json());
+
+const sentVideos = {};
+
+// START
 bot.onText(/\/start/, (msg) => {
     const keyboard = [];
 
@@ -32,119 +43,139 @@ bot.onText(/\/start/, (msg) => {
     });
 });
 
-
-const sentVideos = {};
-
+// CALLBACK QUERY
 bot.on("callback_query", async (query) => {
     const data = query.data;
     const chatId = query.message.chat.id;
     const messageId = query.message.message_id;
 
+    try {
+        if (data === "close") {
+            const key = `${chatId}_${messageId}`;
 
-    if (data === "close") {
-        const key = `${chatId}_${messageId}`;
+            if (sentVideos[key]) {
+                await bot.deleteMessage(chatId, sentVideos[key]);
+                delete sentVideos[key];
+            }
 
-        if (sentVideos[key]) {
-            await bot.deleteMessage(chatId, sentVideos[key]);
-            delete sentVideos[key];
+            await bot.deleteMessage(chatId, messageId);
+
+            await bot.answerCallbackQuery(query.id, {
+                text: "Video va ma'lumot o'chirildi!"
+            });
+
+            return;
         }
 
-        await bot.deleteMessage(chatId, messageId);
+        if (data === "back_cartoon") {
+            const keyboard = [];
 
-        bot.answerCallbackQuery(query.id, {
-            text: "Video va ma'lumot o'chirildi!"
-        });
-
-        return;
-    }
-
-    if (data === "back_cartoon") {
-        bot.editMessageText("🎬 Multfilmlardan birini tanlang:", {
-            chat_id: chatId,
-            message_id: messageId,
-            reply_markup: {
-                inline_keyboard: [
-                    ...cartoons.map(cartoon => [{
+            for (let i = 0; i < cartoons.length; i += 2) {
+                keyboard.push(
+                    cartoons.slice(i, i + 2).map(cartoon => ({
                         text: cartoon.name,
                         callback_data: `cartoon_${cartoon.id}`
-                    }]),
-                    [{ text: "❌ Yopish", callback_data: "close" }]
-                ]
+                    }))
+                );
             }
-        });
-    }
-    else if (data.startsWith("cartoon_")) {
-        const cartoonId = Number(data.split("_")[1]);
-        const cartoon = cartoons.find(item => item.id === cartoonId);
 
-        const buttons = cartoon.parts.map(part => [{
-            text: part.name,
-            callback_data: `part_${cartoon.id}_${part.id}`
-        }]);
+            keyboard.push([
+                { text: "❌ Yopish", callback_data: "close" }
+            ]);
 
-        buttons.push(
-            [{ text: "⬅️ Orqaga", callback_data: "back_cartoon" }],
-            [{ text: "❌ Yopish", callback_data: "close" }]
-        );
-
-        bot.editMessageText("🎬 Qismlardan birini tanlang:", {
-            chat_id: chatId,
-            message_id: messageId,
-            reply_markup: {
-                inline_keyboard: buttons
-            }
-        });
-    } else if (data.startsWith("part_")) {
-        const ids = data.split("_");
-        const cartoonId = Number(ids[1]);
-        const partId = Number(ids[2]);
-
-        const cartoon = cartoons.find(item => item.id === cartoonId);
-        const part = cartoon.parts.find(item => item.id === partId);
-
-        bot.editMessageText(
-            `🎬 ${part.name}\n\n` +
-            `📅 Yili: ${part.year}\n` +
-            `⭐ Reyting: ${part.rating}/10\n\n` +
-            `📝 Tavsif: ${part.description}`,
-            {
-                chat_id: chatId,
-                message_id: messageId,
-                reply_markup: {
-                    inline_keyboard: [
-                        [{
-                            text: "⬅️ Orqaga",
-                            callback_data: `cartoon_${cartoonId}`
-                        }],
-                        [{
-                            text: "❌ Yopish",
-                            callback_data: "close"
-                        }]
-                    ]
+            await bot.editMessageText(
+                "🎬 Multfilmlardan birini tanlang:",
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: {
+                        inline_keyboard: keyboard
+                    }
                 }
-            }
-        );
+            );
+        }
 
-        const key = `${chatId}_${messageId}`;
+        else if (data.startsWith("cartoon_")) {
+            const cartoonId = Number(data.split("_")[1]);
+            const cartoon = cartoons.find(item => item.id === cartoonId);
 
-        bot.sendVideo(chatId, part.video)
-            .then(videoMsg => {
-                sentVideos[key] = videoMsg.message_id;
-                console.log("Video yuborildi!");
-            })
-            .catch(error => {
-                console.log("Video yuborishda xato:", error.message);
-            });
+            if (!cartoon) return;
+
+            const buttons = cartoon.parts.map(part => [{
+                text: part.name,
+                callback_data: `part_${cartoon.id}_${part.id}`
+            }]);
+
+            buttons.push(
+                [{ text: "⬅️ Orqaga", callback_data: "back_cartoon" }],
+                [{ text: "❌ Yopish", callback_data: "close" }]
+            );
+
+            await bot.editMessageText(
+                "🎬 Qismlardan birini tanlang:",
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: {
+                        inline_keyboard: buttons
+                    }
+                }
+            );
+        }
+
+        else if (data.startsWith("part_")) {
+            const ids = data.split("_");
+            const cartoonId = Number(ids[1]);
+            const partId = Number(ids[2]);
+
+            const cartoon = cartoons.find(item => item.id === cartoonId);
+            const part = cartoon?.parts.find(item => item.id === partId);
+
+            if (!part) return;
+
+            await bot.editMessageText(
+                `🎬 ${part.name}\n\n` +
+                `📅 Yili: ${part.year}\n` +
+                `⭐ Reyting: ${part.rating}/10\n\n` +
+                `📝 Tavsif: ${part.description}`,
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: {
+                        inline_keyboard: [
+                            [{
+                                text: "⬅️ Orqaga",
+                                callback_data: `cartoon_${cartoonId}`
+                            }],
+                            [{
+                                text: "❌ Yopish",
+                                callback_data: "close"
+                            }]
+                        ]
+                    }
+                }
+            );
+
+            const key = `${chatId}_${messageId}`;
+
+            bot.sendVideo(chatId, part.video)
+                .then(videoMsg => {
+                    sentVideos[key] = videoMsg.message_id;
+                    console.log("Video yuborildi!");
+                })
+                .catch(error => {
+                    console.log("Video yuborishda xato:", error.message);
+                });
+        }
+
+        await bot.answerCallbackQuery(query.id);
+
+    } catch (error) {
+        console.log("Callback xatosi:", error.message);
     }
-
-    bot.answerCallbackQuery(query.id);
 });
 
-bot.on("polling_error", (error) => {
-    console.log(error.message);
-    console.log(error.response?.body);
-});
-
+// CHANNEL POST - VIDEO ID AVTOMATIK SAQLASH
 bot.on("channel_post", (msg) => {
     if (!msg.video) return;
 
@@ -190,7 +221,7 @@ bot.on("channel_post", (msg) => {
     console.log(`${caption} video ID avtomatik saqlandi!`);
 });
 
-
+// HELP
 bot.onText(/\/help/, (msg) => {
     bot.sendMessage(
         msg.chat.id,
@@ -202,5 +233,26 @@ Sevimli multfilm va kinolaringizni tanlang, qiziqarli sarguzashtlardan bahramand
     );
 });
 
+// WEBHOOK
+app.post("/webhook", (req, res) => {
+    if (req.query.token !== token) {
+        return res.sendStatus(403);
+    }
 
-console.log("Cartoon Bot ishga tushdi!");
+    bot.processUpdate(req.body);
+    res.sendStatus(200);
+});
+
+// SERVER
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, async () => {
+    console.log(`Cartoon Bot server ${PORT}-portda ishlayapti!`);
+
+    try {
+        await bot.setWebHook(`${baseUrl}/webhook?token=${encodeURIComponent(token)}`);
+        console.log("Telegram Webhook muvaffaqiyatli ulandi!");
+    } catch (error) {
+        console.log("Webhook xatosi:", error.message);
+    }
+});
