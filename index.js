@@ -407,6 +407,10 @@ app.listen(PORT, async () => {
 
         console.log("Telegram Webhook muvaffaqiyatli ulandi!");
 
+        const webhookInfo = await bot.getWebHookInfo();
+
+        console.log("WEBHOOK HOLATI:", webhookInfo);
+
     } catch (error) {
         console.log("Server ishga tushirish xatosi:", error.message);
     }
