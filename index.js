@@ -379,7 +379,10 @@ Sevimli multfilm va kinolaringizni tanlang, qiziqarli sarguzashtlardan bahramand
 
 // WEBHOOK
 app.post("/webhook", (req, res) => {
+    console.log("Telegram update keldi:", req.body);
+
     if (req.query.token !== token) {
+        console.log("Webhook token xato!");
         return res.sendStatus(403);
     }
 
