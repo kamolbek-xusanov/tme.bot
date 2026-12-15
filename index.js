@@ -1,9 +1,12 @@
+require("dotenv").config();
 
 const { default: TelegramBot } = require("node-telegram-bot-api");
 const express = require("express");
 const cartoons = require("./cartoons");
 const path = require("path");
 const fs = require("fs");
+const connectDB = require("./config/db");
+const Movie = require("./models/Movie");
 
 const token = process.env.TOKEN;
 const baseUrl = process.env.WEBHOOK_URL?.replace(/\/$/, "");
@@ -18,6 +21,39 @@ const app = express();
 app.use(express.json());
 
 const sentVideos = {};
+
+const adminId = Number(process.env.ADMIN_ID);
+
+const addMovieState = {};
+
+
+bot.onText(/^\/add(?:@\w+)?$/, (msg) => {
+    const userId = msg.from.id;
+    const chatId = msg.chat.id;
+
+    if (userId !== adminId) {
+        return bot.sendMessage(
+            chatId,
+            "⛔ Sizda kino qo‘shish huquqi yo‘q!"
+        );
+    }
+
+    if (msg.chat.type !== "private") {
+        return bot.sendMessage(
+            chatId,
+            "Iltimos, bu buyruqni bot bilan shaxsiy chatda ishlating."
+        );
+    }
+
+    addMovieState[userId] = {
+        step: "name",
+        movie: {}
+    };
+
+    bot.sendMessage(chatId, "🎬 Kino yoki multfilm nomini kiriting:");
+});
+
+
 
 // START
 bot.onText(/\/start/, (msg) => {
@@ -42,6 +78,114 @@ bot.onText(/\/start/, (msg) => {
         }
     });
 });
+
+
+bot.on("message", async (msg) => {
+    if (!msg.from) return;
+
+    const userId = msg.from.id;
+    const chatId = msg.chat.id;
+    const state = addMovieState[userId];
+
+    if (!state) return;
+
+    if (msg.text === "/cancel") {
+        delete addMovieState[userId];
+        return bot.sendMessage(chatId, "❌ Kino qo‘shish bekor qilindi.");
+    }
+
+    if (userId !== adminId) return;
+
+    try {
+        // 1. KINO NOMI
+        if (state.step === "name") {
+            if (!msg.text || msg.text.startsWith("/")) {
+                return bot.sendMessage(chatId, "Kino nomini matn ko‘rinishida kiriting.");
+            }
+
+            state.movie.name = msg.text.trim();
+            state.step = "year";
+
+            return bot.sendMessage(chatId, "📅 Kino chiqarilgan yilini kiriting:");
+        }
+
+        // 2. YIL
+        if (state.step === "year") {
+            const year = Number(msg.text);
+
+            if (!Number.isInteger(year) || year < 1888 || year > new Date().getFullYear() + 5) {
+                return bot.sendMessage(chatId, "❌ Yil noto‘g‘ri. Masalan: 2024");
+            }
+
+            state.movie.year = year;
+            state.step = "rating";
+
+            return bot.sendMessage(chatId, "⭐ Reytingni kiriting (0–10):");
+        }
+
+        // 3. REYTING
+        if (state.step === "rating") {
+            const rating = Number(msg.text);
+
+            if (Number.isNaN(rating) || rating < 0 || rating > 10) {
+                return bot.sendMessage(chatId, "❌ Reyting 0 dan 10 gacha bo‘lishi kerak.");
+            }
+
+            state.movie.rating = rating;
+            state.step = "description";
+
+            return bot.sendMessage(chatId, "📝 Kino haqida qisqacha tavsif yozing:");
+        }
+
+        // 4. TAVSIF
+        if (state.step === "description") {
+            if (!msg.text || !msg.text.trim()) {
+                return bot.sendMessage(chatId, "Tavsifni matn ko‘rinishida yuboring.");
+            }
+
+            state.movie.description = msg.text.trim();
+            state.step = "video";
+
+            return bot.sendMessage(
+                chatId,
+                "🎥 Endi kino yoki multfilm videosini yuboring.\n\n/cancel — bekor qilish"
+            );
+        }
+
+        // 5. VIDEO
+        if (state.step === "video") {
+            if (!msg.video) {
+                return bot.sendMessage(chatId, "❌ Iltimos, videoni Telegram orqali yuboring.");
+            }
+
+            state.movie.video = msg.video.file_id;
+
+            const newMovie = await Movie.create(state.movie);
+
+            delete addMovieState[userId];
+
+            return bot.sendMessage(
+                chatId,
+                `✅ Kino muvaffaqiyatli saqlandi!\n\n` +
+                `🎬 Nomi: ${newMovie.name}\n` +
+                `📅 Yili: ${newMovie.year}\n` +
+                `⭐ Reyting: ${newMovie.rating}/10\n\n` +
+                `MongoDB'ga saqlandi.`
+            );
+        }
+
+    } catch (error) {
+        console.log("Kino saqlash xatosi:", error.message);
+
+        delete addMovieState[userId];
+
+        bot.sendMessage(
+            chatId,
+            "❌ Kino saqlashda xatolik yuz berdi. Qaytadan /add yuboring."
+        );
+    }
+});
+
 
 // CALLBACK QUERY
 bot.on("callback_query", async (query) => {
@@ -250,9 +394,17 @@ app.listen(PORT, async () => {
     console.log(`Cartoon Bot server ${PORT}-portda ishlayapti!`);
 
     try {
-        await bot.setWebHook(`${baseUrl}/webhook?token=${encodeURIComponent(token)}`);
+        // MongoDB ulanishi
+        await connectDB();
+
+        // Telegram Webhook
+        await bot.setWebhook(
+            `${baseUrl}/webhook?token=${encodeURIComponent(token)}`
+        );
+
         console.log("Telegram Webhook muvaffaqiyatli ulandi!");
+
     } catch (error) {
-        console.log("Webhook xatosi:", error.message);
+        console.log("Server ishga tushirish xatosi:", error.message);
     }
 });
