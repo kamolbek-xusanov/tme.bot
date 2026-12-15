@@ -94,7 +94,7 @@ bot.on("message", async (msg) => {
         return bot.sendMessage(chatId, "❌ Kino qo‘shish bekor qilindi.");
     }
 
-    if (userId !== adminId) return;
+    if (msg.text?.startsWith("/")) return;
 
     try {
         // 1. KINO NOMI
