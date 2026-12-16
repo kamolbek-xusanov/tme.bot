@@ -388,6 +388,7 @@ bot.on("callback_query", async (query) => {
         }
 
         // MULTFILM QISMINI TANLASH
+
         else if (data.startsWith("part_")) {
             const ids = data.split("_");
             const cartoonId = Number(ids[1]);
@@ -396,30 +397,50 @@ bot.on("callback_query", async (query) => {
             const cartoon = cartoons.find(item => item.id === cartoonId);
             const part = cartoon?.parts.find(item => item.id === partId);
 
-            if (!part) return;
+            if (!part) {
+                await bot.answerCallbackQuery(query.id, {
+                    text: "Multfilm topilmadi!",
+                    show_alert: true
+                });
+                return;
+            }
 
-            await bot.editMessageText(
+            // Avval video yuboriladi
+            const videoMsg = await bot.sendVideo(chatId, part.video);
+
+            // Keyin ma'lumot va tugmalar yuboriladi
+            const infoMsg = await bot.sendMessage(
+                chatId,
                 `🎬 ${part.name}\n\n` +
                 `📅 Yili: ${part.year}\n` +
                 `⭐ Reyting: ${part.rating}/10\n\n` +
                 `📝 Tavsif: ${part.description}`,
                 {
-                    chat_id: chatId,
-                    message_id: messageId,
                     reply_markup: {
                         inline_keyboard: [
-                            [{ text: "⬅️ Orqaga", callback_data: `cartoon_${cartoonId}` }],
-                            [{ text: "❌ Yopish", callback_data: "close" }]
+                            [
+                                {
+                                    text: "⬅️ Orqaga",
+                                    callback_data: `cartoon_${cartoonId}`
+                                }
+                            ],
+                            [
+                                {
+                                    text: "❌ Yopish",
+                                    callback_data: "close"
+                                }
+                            ]
                         ]
                     }
                 }
             );
 
-            const videoMsg = await bot.sendVideo(chatId, part.video);
-            sentVideos[`${chatId}_${messageId}`] = videoMsg.message_id;
+            // Video ID ma'lumot xabarining ID'si bilan bog'lanadi
+            sentVideos[`${chatId}_${infoMsg.message_id}`] = videoMsg.message_id;
 
             console.log("Multfilm videosi yuborildi!");
         }
+
 
         await bot.answerCallbackQuery(query.id);
 
