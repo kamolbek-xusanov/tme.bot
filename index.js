@@ -27,167 +27,385 @@ const adminId = Number(process.env.ADMIN_ID);
 const addMovieState = {};
 
 
+const adminStates = {};
+
+// ADMIN TEKSHIRUVI
+function isAdmin(msg) {
+    return msg.from?.id === adminId && msg.chat.type === "private";
+}
+
+// ADMIN BUYRUQLARI UCHUN RUXSAT
+function checkAdmin(msg) {
+    if (!isAdmin(msg)) {
+        bot.sendMessage(
+            msg.chat.id,
+            "⛔ Bu buyruq faqat admin uchun!"
+        );
+        return false;
+    }
+
+    return true;
+}
+
+
+// 1. KINO QO'SHISH
 bot.onText(/^\/add(?:@\w+)?$/, (msg) => {
-    const userId = msg.from.id;
-    const chatId = msg.chat.id;
+    if (!checkAdmin(msg)) return;
 
-    if (userId !== adminId) {
-        return bot.sendMessage(
-            chatId,
-            "⛔ Sizda kino qo‘shish huquqi yo‘q!"
-        );
-    }
-
-    if (msg.chat.type !== "private") {
-        return bot.sendMessage(
-            chatId,
-            "Iltimos, bu buyruqni bot bilan shaxsiy chatda ishlating."
-        );
-    }
-
-    addMovieState[userId] = {
+    adminStates[msg.from.id] = {
+        action: "add",
         step: "name",
         movie: {}
     };
 
-    bot.sendMessage(chatId, "🎬 Kino yoki multfilm nomini kiriting:");
-});
-
-
-
-// START
-// START
-bot.onText(/\/start/, (msg) => {
-    const keyboard = [
-        [
-            {
-                text: "🍿 Multfilmlar",
-                callback_data: "category_cartoons"
-            },
-            {
-                text: "🎥 Kinolar",
-                callback_data: "category_movies"
-            }
-        ]
-    ];
-
     bot.sendMessage(
         msg.chat.id,
-        "🎬 Multfilm va Kinolar botiga xush kelibsiz!\n\nKerakli bo‘limni tanlang:",
-        {
-            reply_markup: {
-                inline_keyboard: keyboard
-            }
-        }
+        "🎬 Kino yoki multfilm nomini kiriting:\n\n/cancel — bekor qilish"
     );
 });
 
 
+// 2. BARCHA KINOLARNI KO'RISH
+bot.onText(/^\/list(?:@\w+)?$/, async (msg) => {
+    if (!checkAdmin(msg)) return;
+
+    try {
+        const movies = await Movie.find().sort({ createdAt: -1 });
+
+        if (movies.length === 0) {
+            return bot.sendMessage(msg.chat.id, "📭 Bazada hozircha kino yo'q.");
+        }
+
+        let text = "🎬 BAZADAGI KINOLAR:\n\n";
+
+        movies.forEach((movie, index) => {
+            text +=
+                `${index + 1}. ${movie.name}\n` +
+                `📅 Yil: ${movie.year}\n` +
+                `⭐ Reyting: ${movie.rating}/10\n` +
+                `🆔 ID: ${movie._id}\n\n`;
+        });
+
+        await bot.sendMessage(msg.chat.id, text);
+
+    } catch (error) {
+        console.log("List xatosi:", error.message);
+        bot.sendMessage(msg.chat.id, "❌ Kinolarni olishda xatolik!");
+    }
+});
+
+
+// 3. KINO O'CHIRISH
+bot.onText(/^\/delete(?:@\w+)?$/, (msg) => {
+    if (!checkAdmin(msg)) return;
+
+    adminStates[msg.from.id] = {
+        action: "delete",
+        step: "id"
+    };
+
+    bot.sendMessage(
+        msg.chat.id,
+        "🗑 O'chirmoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish"
+    );
+});
+
+
+// 4. KINO TAHRIRLASH
+bot.onText(/^\/edit(?:@\w+)?$/, (msg) => {
+    if (!checkAdmin(msg)) return;
+
+    adminStates[msg.from.id] = {
+        action: "edit",
+        step: "id"
+    };
+
+    bot.sendMessage(
+        msg.chat.id,
+        "✏️ Tahrirlamoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish"
+    );
+});
+
+
+// ADMIN XABARLARINI QAYTA ISHLASH
 bot.on("message", async (msg) => {
-    if (!msg.from) return;
+    if (!msg.from || !msg.text && !msg.video) return;
 
     const userId = msg.from.id;
     const chatId = msg.chat.id;
-    const state = addMovieState[userId];
+    const state = adminStates[userId];
 
     if (!state) return;
 
+    if (!isAdmin(msg)) return;
+
+    // BEKOR QILISH
     if (msg.text === "/cancel") {
-        delete addMovieState[userId];
-        return bot.sendMessage(chatId, "❌ Kino qo‘shish bekor qilindi.");
+        delete adminStates[userId];
+
+        return bot.sendMessage(
+            chatId,
+            "❌ Amal bekor qilindi."
+        );
     }
 
+    // BOSHQA BUYRUQLARNI QABUL QILMASLIK
     if (msg.text?.startsWith("/")) return;
 
+
     try {
-        // 1. KINO NOMI
-        if (state.step === "name") {
-            if (!msg.text || msg.text.startsWith("/")) {
-                return bot.sendMessage(chatId, "Kino nomini matn ko‘rinishida kiriting.");
+
+        // =========================
+        // KINO QO'SHISH
+        // =========================
+
+        if (state.action === "add") {
+
+            // NOM
+            if (state.step === "name") {
+                if (!msg.text?.trim()) {
+                    return bot.sendMessage(chatId, "❌ Kino nomini matn ko'rinishida kiriting.");
+                }
+
+                state.movie.name = msg.text.trim();
+                state.step = "year";
+
+                return bot.sendMessage(chatId, "📅 Kino chiqarilgan yilini kiriting:");
             }
 
-            state.movie.name = msg.text.trim();
-            state.step = "year";
+            // YIL
+            if (state.step === "year") {
+                const year = Number(msg.text);
 
-            return bot.sendMessage(chatId, "📅 Kino chiqarilgan yilini kiriting:");
+                if (!Number.isInteger(year) || year < 1888 || year > new Date().getFullYear() + 5) {
+                    return bot.sendMessage(chatId, "❌ Yil noto'g'ri. Masalan: 2024");
+                }
+
+                state.movie.year = year;
+                state.step = "rating";
+
+                return bot.sendMessage(chatId, "⭐ Reytingni kiriting (0–10):");
+            }
+
+            // REYTING
+            if (state.step === "rating") {
+                const rating = Number(msg.text);
+
+                if (!Number.isFinite(rating) || rating < 0 || rating > 10) {
+                    return bot.sendMessage(chatId, "❌ Reyting 0 dan 10 gacha bo'lishi kerak.");
+                }
+
+                state.movie.rating = rating;
+                state.step = "description";
+
+                return bot.sendMessage(chatId, "📝 Kino haqida tavsif yozing:");
+            }
+
+            // TAVSIF
+            if (state.step === "description") {
+                if (!msg.text?.trim()) {
+                    return bot.sendMessage(chatId, "❌ Tavsifni matn ko'rinishida yuboring.");
+                }
+
+                state.movie.description = msg.text.trim();
+                state.step = "video";
+
+                return bot.sendMessage(chatId, "🎥 Endi kino videosini yuboring:");
+            }
+
+            // VIDEO
+            if (state.step === "video") {
+                if (!msg.video) {
+                    return bot.sendMessage(chatId, "❌ Iltimos, videoni yuboring.");
+                }
+
+                state.movie.video = msg.video.file_id;
+
+                const newMovie = await Movie.create(state.movie);
+
+                delete adminStates[userId];
+
+                return bot.sendMessage(
+                    chatId,
+                    `✅ Kino muvaffaqiyatli saqlandi!\n\n` +
+                    `🎬 Nomi: ${newMovie.name}\n` +
+                    `📅 Yili: ${newMovie.year}\n` +
+                    `⭐ Reyting: ${newMovie.rating}/10\n` +
+                    `🆔 ID: ${newMovie._id}`
+                );
+            }
         }
 
-        // 2. YIL
-        if (state.step === "year") {
-            const year = Number(msg.text);
 
-            if (!Number.isInteger(year) || year < 1888 || year > new Date().getFullYear() + 5) {
-                return bot.sendMessage(chatId, "❌ Yil noto‘g‘ri. Masalan: 2024");
+        // =========================
+        // KINO O'CHIRISH
+        // =========================
+
+        if (state.action === "delete") {
+
+            if (state.step === "id") {
+                if (!msg.text?.trim()) {
+                    return bot.sendMessage(chatId, "❌ Kino ID raqamini matn ko'rinishida yuboring.");
+                }
+
+                const deletedMovie = await Movie.findByIdAndDelete(msg.text.trim());
+
+                delete adminStates[userId];
+
+                if (!deletedMovie) {
+                    return bot.sendMessage(chatId, "❌ Bunday ID bilan kino topilmadi.");
+                }
+
+                return bot.sendMessage(
+                    chatId,
+                    `✅ Kino o'chirildi!\n\n🎬 ${deletedMovie.name}`
+                );
             }
-
-            state.movie.year = year;
-            state.step = "rating";
-
-            return bot.sendMessage(chatId, "⭐ Reytingni kiriting (0–10):");
         }
 
-        // 3. REYTING
-        if (state.step === "rating") {
-            const rating = Number(msg.text);
 
-            if (Number.isNaN(rating) || rating < 0 || rating > 10) {
-                return bot.sendMessage(chatId, "❌ Reyting 0 dan 10 gacha bo‘lishi kerak.");
+        // =========================
+        // KINO TAHRIRLASH
+        // =========================
+
+        if (state.action === "edit") {
+
+            // KINO ID
+            if (state.step === "id") {
+                if (!msg.text?.trim()) {
+                    return bot.sendMessage(chatId, "❌ Kino ID raqamini yuboring.");
+                }
+
+                const movie = await Movie.findById(msg.text.trim());
+
+                if (!movie) {
+                    delete adminStates[userId];
+
+                    return bot.sendMessage(chatId, "❌ Bunday ID bilan kino topilmadi.");
+                }
+
+                state.movieId = movie._id.toString();
+                state.step = "field";
+
+                return bot.sendMessage(
+                    chatId,
+                    `🎬 Tanlangan kino: ${movie.name}\n\n` +
+                    `Qaysi ma'lumotni o'zgartirmoqchisiz?\n\n` +
+                    `1. name — nomi\n` +
+                    `2. year — yili\n` +
+                    `3. rating — reytingi\n` +
+                    `4. description — tavsifi\n` +
+                    `5. video — videosi\n\n` +
+                    `Maydon nomini yuboring.`
+                );
             }
 
-            state.movie.rating = rating;
-            state.step = "description";
+            // QAYSI MAYDONNI TAHRIRLASH
+            if (state.step === "field") {
+                const field = msg.text?.trim();
 
-            return bot.sendMessage(chatId, "📝 Kino haqida qisqacha tavsif yozing:");
-        }
+                const allowedFields = [
+                    "name",
+                    "year",
+                    "rating",
+                    "description",
+                    "video"
+                ];
 
-        // 4. TAVSIF
-        if (state.step === "description") {
-            if (!msg.text || !msg.text.trim()) {
-                return bot.sendMessage(chatId, "Tavsifni matn ko‘rinishida yuboring.");
+                if (!allowedFields.includes(field)) {
+                    return bot.sendMessage(
+                        chatId,
+                        "❌ Noto'g'ri maydon.\n\nname, year, rating, description yoki video yuboring."
+                    );
+                }
+
+                state.field = field;
+                state.step = field === "video" ? "video" : "value";
+
+                if (field === "video") {
+                    return bot.sendMessage(chatId, "🎥 Yangi videoni yuboring:");
+                }
+
+                return bot.sendMessage(
+                    chatId,
+                    `✏️ Yangi ${field} qiymatini yuboring:`
+                );
             }
 
-            state.movie.description = msg.text.trim();
-            state.step = "video";
+            // VIDEO TAHRIRLASH
+            if (state.step === "video") {
+                if (!msg.video) {
+                    return bot.sendMessage(chatId, "❌ Iltimos, yangi videoni yuboring.");
+                }
 
-            return bot.sendMessage(
-                chatId,
-                "🎥 Endi kino yoki multfilm videosini yuboring.\n\n/cancel — bekor qilish"
-            );
-        }
+                const updatedMovie = await Movie.findByIdAndUpdate(
+                    state.movieId,
+                    { video: msg.video.file_id },
+                    { new: true, runValidators: true }
+                );
 
-        // 5. VIDEO
-        if (state.step === "video") {
-            if (!msg.video) {
-                return bot.sendMessage(chatId, "❌ Iltimos, videoni Telegram orqali yuboring.");
+                delete adminStates[userId];
+
+                return bot.sendMessage(
+                    chatId,
+                    `✅ Video yangilandi!\n\n🎬 ${updatedMovie.name}`
+                );
             }
 
-            state.movie.video = msg.video.file_id;
+            // BOSHQA MA'LUMOTLARNI TAHRIRLASH
+            if (state.step === "value") {
+                let value = msg.text?.trim();
 
-            const newMovie = await Movie.create(state.movie);
+                if (!value) {
+                    return bot.sendMessage(chatId, "❌ Yangi qiymatni kiriting.");
+                }
 
-            delete addMovieState[userId];
+                if (state.field === "year") {
+                    value = Number(value);
 
-            return bot.sendMessage(
-                chatId,
-                `✅ Kino muvaffaqiyatli saqlandi!\n\n` +
-                `🎬 Nomi: ${newMovie.name}\n` +
-                `📅 Yili: ${newMovie.year}\n` +
-                `⭐ Reyting: ${newMovie.rating}/10\n\n` +
-                `MongoDB'ga saqlandi.`
-            );
+                    if (!Number.isInteger(value) || value < 1888 || value > new Date().getFullYear() + 5) {
+                        return bot.sendMessage(chatId, "❌ Yil noto'g'ri.");
+                    }
+                }
+
+                if (state.field === "rating") {
+                    value = Number(value);
+
+                    if (!Number.isFinite(value) || value < 0 || value > 10) {
+                        return bot.sendMessage(chatId, "❌ Reyting 0 dan 10 gacha bo'lishi kerak.");
+                    }
+                }
+
+                const updatedMovie = await Movie.findByIdAndUpdate(
+                    state.movieId,
+                    { [state.field]: value },
+                    { new: true, runValidators: true }
+                );
+
+                delete adminStates[userId];
+
+                return bot.sendMessage(
+                    chatId,
+                    `✅ Kino ma'lumoti yangilandi!\n\n` +
+                    `🎬 Nomi: ${updatedMovie.name}\n` +
+                    `📅 Yili: ${updatedMovie.year}\n` +
+                    `⭐ Reyting: ${updatedMovie.rating}/10`
+                );
+            }
         }
 
     } catch (error) {
-        console.log("Kino saqlash xatosi:", error.message);
+        console.log("Admin amali xatosi:", error.message);
 
-        delete addMovieState[userId];
+        delete adminStates[userId];
 
-        bot.sendMessage(
+        return bot.sendMessage(
             chatId,
-            "❌ Kino saqlashda xatolik yuz berdi. Qaytadan /add yuboring."
+            "❌ Xatolik yuz berdi. Amal bekor qilindi."
         );
     }
 });
+
 
 
 // CALLBACK QUERY
