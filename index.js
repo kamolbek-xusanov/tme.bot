@@ -22,7 +22,10 @@ app.use(express.json());
 
 const sentVideos = {};
 
-const adminId = Number(process.env.ADMIN_ID);
+const adminIds = [
+    Number(process.env.ADMIN_ID),
+    8817582178
+];
 
 const addMovieState = {};
 
@@ -76,7 +79,8 @@ bot.onText(/\/start/, async (msg) => {
 
 // ADMIN TEKSHIRUVI
 function isAdmin(msg) {
-    return msg.from?.id === adminId && msg.chat.type === "private";
+    return adminIds.includes(msg.from?.id) &&
+           msg.chat.type === "private";
 }
 
 // ADMIN BUYRUQLARI UCHUN RUXSAT
