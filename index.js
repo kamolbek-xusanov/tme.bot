@@ -30,6 +30,31 @@ const addMovieState = {};
 const adminStates = {};
 
 
+// /edit UCHUN PASTKI TUGMALAR
+const CANCEL_BUTTON = "❌ Bekor qilish";
+
+const editButtons = {
+    "🎬 Nomi": "name",
+    "📅 Yili": "year",
+    "⭐ Reytingi": "rating",
+    "📝 Tavsifi": "description",
+    "🎥 Videosi": "video"
+};
+
+const editKeyboard = {
+    keyboard: [
+        ["🎬 Nomi", "📅 Yili"],
+        ["⭐ Reytingi", "📝 Tavsifi"],
+        ["🎥 Videosi"],
+        [CANCEL_BUTTON]
+    ],
+    resize_keyboard: true
+};
+
+// Pastki tugmalarni yashirish
+const hideKeyboard = { reply_markup: { remove_keyboard: true } };
+
+
 bot.onText(/\/start/, async (msg) => {
     const chatId = msg.chat.id;
 
@@ -80,7 +105,8 @@ bot.onText(/^\/add(?:@\w+)?$/, (msg) => {
 
     bot.sendMessage(
         msg.chat.id,
-        "🎬 Kino yoki multfilm nomini kiriting:\n\n/cancel — bekor qilish"
+        "🎬 Kino yoki multfilm nomini kiriting:\n\n/cancel — bekor qilish",
+        hideKeyboard
     );
 });
 
@@ -126,7 +152,8 @@ bot.onText(/^\/delete(?:@\w+)?$/, (msg) => {
 
     bot.sendMessage(
         msg.chat.id,
-        "🗑 O'chirmoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish"
+        "🗑 O'chirmoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish",
+        hideKeyboard
     );
 });
 
@@ -142,7 +169,8 @@ bot.onText(/^\/edit(?:@\w+)?$/, (msg) => {
 
     bot.sendMessage(
         msg.chat.id,
-        "✏️ Tahrirlamoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish"
+        "✏️ Tahrirlamoqchi bo'lgan kinoning ID raqamini yuboring.\n\n/cancel — bekor qilish",
+        hideKeyboard
     );
 });
 
@@ -160,12 +188,13 @@ bot.on("message", async (msg) => {
     if (!isAdmin(msg)) return;
 
     // BEKOR QILISH
-    if (msg.text === "/cancel") {
+    if (msg.text === "/cancel" || msg.text === CANCEL_BUTTON) {
         delete adminStates[userId];
 
         return bot.sendMessage(
             chatId,
-            "❌ Amal bekor qilindi."
+            "❌ Amal bekor qilindi.",
+            hideKeyboard
         );
     }
 
@@ -310,32 +339,20 @@ bot.on("message", async (msg) => {
                 return bot.sendMessage(
                     chatId,
                     `🎬 Tanlangan kino: ${movie.name}\n\n` +
-                    `Qaysi ma'lumotni o'zgartirmoqchisiz?\n\n` +
-                    `1. name — nomi\n` +
-                    `2. year — yili\n` +
-                    `3. rating — reytingi\n` +
-                    `4. description — tavsifi\n` +
-                    `5. video — videosi\n\n` +
-                    `Maydon nomini yuboring.`
+                    `Qaysi ma'lumotni o'zgartirmoqchisiz?`,
+                    { reply_markup: editKeyboard }
                 );
             }
 
             // QAYSI MAYDONNI TAHRIRLASH
             if (state.step === "field") {
-                const field = msg.text?.trim();
+                const field = editButtons[msg.text?.trim()];
 
-                const allowedFields = [
-                    "name",
-                    "year",
-                    "rating",
-                    "description",
-                    "video"
-                ];
-
-                if (!allowedFields.includes(field)) {
+                if (!field) {
                     return bot.sendMessage(
                         chatId,
-                        "❌ Noto'g'ri maydon.\n\nname, year, rating, description yoki video yuboring."
+                        "❌ Pastdagi tugmalardan birini tanlang.",
+                        { reply_markup: editKeyboard }
                     );
                 }
 
@@ -343,12 +360,13 @@ bot.on("message", async (msg) => {
                 state.step = field === "video" ? "video" : "value";
 
                 if (field === "video") {
-                    return bot.sendMessage(chatId, "🎥 Yangi videoni yuboring:");
+                    return bot.sendMessage(chatId, "🎥 Yangi videoni yuboring:", hideKeyboard);
                 }
 
                 return bot.sendMessage(
                     chatId,
-                    `✏️ Yangi ${field} qiymatini yuboring:`
+                    "✏️ Yangi qiymatni yuboring:",
+                    hideKeyboard
                 );
             }
 
@@ -421,7 +439,8 @@ bot.on("message", async (msg) => {
 
         return bot.sendMessage(
             chatId,
-            "❌ Xatolik yuz berdi. Amal bekor qilindi."
+            "❌ Xatolik yuz berdi. Amal bekor qilindi.",
+            hideKeyboard
         );
     }
 });
