@@ -29,6 +29,26 @@ const addMovieState = {};
 
 const adminStates = {};
 
+
+bot.onText(/\/start/, async (msg) => {
+    const chatId = msg.chat.id;
+
+    await bot.sendMessage(
+        chatId,
+        "Assalomu alaykum! 👋\n\nMultfilm yoki kino tanlang:",
+        {
+            reply_markup: {
+                inline_keyboard: [
+                    [
+                        { text: "🍿 Multfilmlar", callback_data: "category_cartoons" },
+                        { text: "🎥 Kinolar", callback_data: "category_movies" }
+                    ]
+                ]
+            }
+        }
+    );
+});
+
 // ADMIN TEKSHIRUVI
 function isAdmin(msg) {
     return msg.from?.id === adminId && msg.chat.type === "private";
