@@ -56,27 +56,30 @@ bot.onText(/^\/add(?:@\w+)?$/, (msg) => {
 
 
 // START
+// START
 bot.onText(/\/start/, (msg) => {
-    const keyboard = [];
+    const keyboard = [
+        [
+            {
+                text: "🍿 Multfilmlar",
+                callback_data: "category_cartoons"
+            },
+            {
+                text: "🎥 Kinolar",
+                callback_data: "category_movies"
+            }
+        ]
+    ];
 
-    for (let i = 0; i < cartoons.length; i += 2) {
-        keyboard.push(
-            cartoons.slice(i, i + 2).map(cartoon => ({
-                text: cartoon.name,
-                callback_data: `cartoon_${cartoon.id}`
-            }))
-        );
-    }
-
-    keyboard.push([
-        { text: "❌ Yopish", callback_data: "close" }
-    ]);
-
-    bot.sendMessage(msg.chat.id, "🎬 Multfilmlardan birini tanlang:", {
-        reply_markup: {
-            inline_keyboard: keyboard
+    bot.sendMessage(
+        msg.chat.id,
+        "🎬 Multfilm va Kinolar botiga xush kelibsiz!\n\nKerakli bo‘limni tanlang:",
+        {
+            reply_markup: {
+                inline_keyboard: keyboard
+            }
         }
-    });
+    );
 });
 
 
@@ -188,30 +191,15 @@ bot.on("message", async (msg) => {
 
 
 // CALLBACK QUERY
+
 bot.on("callback_query", async (query) => {
     const data = query.data;
     const chatId = query.message.chat.id;
     const messageId = query.message.message_id;
 
     try {
-        if (data === "close") {
-            const key = `${chatId}_${messageId}`;
-
-            if (sentVideos[key]) {
-                await bot.deleteMessage(chatId, sentVideos[key]);
-                delete sentVideos[key];
-            }
-
-            await bot.deleteMessage(chatId, messageId);
-
-            await bot.answerCallbackQuery(query.id, {
-                text: "Video va ma'lumot o'chirildi!"
-            });
-
-            return;
-        }
-
-        if (data === "back_cartoon") {
+        // ASOSIY KATEGORIYALAR
+        if (data === "category_cartoons") {
             const keyboard = [];
 
             for (let i = 0; i < cartoons.length; i += 2) {
@@ -224,21 +212,152 @@ bot.on("callback_query", async (query) => {
             }
 
             keyboard.push([
-                { text: "❌ Yopish", callback_data: "close" }
+                { text: "⬅️ Orqaga", callback_data: "back_main" }
             ]);
 
             await bot.editMessageText(
-                "🎬 Multfilmlardan birini tanlang:",
+                "🍿 Multfilmlardan birini tanlang:",
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: { inline_keyboard: keyboard }
+                }
+            );
+        }
+
+        // KINOLAR RO'YXATI
+        else if (data === "category_movies") {
+            const movies = await Movie.find().sort({ createdAt: -1 });
+
+            if (movies.length === 0) {
+                await bot.editMessageText(
+                    "🎥 Hozircha kinolar mavjud emas.",
+                    {
+                        chat_id: chatId,
+                        message_id: messageId,
+                        reply_markup: {
+                            inline_keyboard: [
+                                [{ text: "⬅️ Orqaga", callback_data: "back_main" }]
+                            ]
+                        }
+                    }
+                );
+            } else {
+                const keyboard = movies.map(movie => [
+                    {
+                        text: movie.name,
+                        callback_data: `movie_${movie._id}`
+                    }
+                ]);
+
+                keyboard.push([
+                    { text: "⬅️ Orqaga", callback_data: "back_main" }
+                ]);
+
+                await bot.editMessageText(
+                    "🎥 Kinolardan birini tanlang:",
+                    {
+                        chat_id: chatId,
+                        message_id: messageId,
+                        reply_markup: { inline_keyboard: keyboard }
+                    }
+                );
+            }
+        }
+
+        // ASOSIY MENYUGA QAYTISH
+        else if (data === "back_main") {
+            await bot.editMessageText(
+                "🎬 Multfilm va Kinolar botiga xush kelibsiz!\n\nKerakli bo‘limni tanlang:",
                 {
                     chat_id: chatId,
                     message_id: messageId,
                     reply_markup: {
-                        inline_keyboard: keyboard
+                        inline_keyboard: [
+                            [
+                                { text: "🍿 Multfilmlar", callback_data: "category_cartoons" },
+                                { text: "🎥 Kinolar", callback_data: "category_movies" }
+                            ]
+                        ]
                     }
                 }
             );
         }
 
+        // KINO TANLASH
+        else if (data.startsWith("movie_")) {
+            const movieId = data.replace("movie_", "");
+            const movie = await Movie.findById(movieId);
+
+            if (!movie) {
+                await bot.answerCallbackQuery(query.id, {
+                    text: "Kino topilmadi!",
+                    show_alert: true
+                });
+                return;
+            }
+
+            await bot.editMessageText(
+                `🎬 ${movie.name}\n\n` +
+                `📅 Yili: ${movie.year}\n` +
+                `⭐ Reyting: ${movie.rating}/10\n\n` +
+                `📝 Tavsif: ${movie.description}`,
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: {
+                        inline_keyboard: [
+                            [{ text: "⬅️ Orqaga", callback_data: "category_movies" }],
+                            [{ text: "❌ Yopish", callback_data: "close" }]
+                        ]
+                    }
+                }
+            );
+
+            const videoMsg = await bot.sendVideo(chatId, movie.video);
+            sentVideos[`${chatId}_${messageId}`] = videoMsg.message_id;
+        }
+
+        // YOPISH
+        else if (data === "close") {
+            const key = `${chatId}_${messageId}`;
+
+            if (sentVideos[key]) {
+                await bot.deleteMessage(chatId, sentVideos[key]);
+                delete sentVideos[key];
+            }
+
+            await bot.deleteMessage(chatId, messageId);
+        }
+
+        // MULTFILMLAR RO'YXATIGA QAYTISH
+        else if (data === "back_cartoon") {
+            const keyboard = [];
+
+            for (let i = 0; i < cartoons.length; i += 2) {
+                keyboard.push(
+                    cartoons.slice(i, i + 2).map(cartoon => ({
+                        text: cartoon.name,
+                        callback_data: `cartoon_${cartoon.id}`
+                    }))
+                );
+            }
+
+            keyboard.push([
+                { text: "⬅️ Orqaga", callback_data: "back_main" }
+            ]);
+
+            await bot.editMessageText(
+                "🍿 Multfilmlardan birini tanlang:",
+                {
+                    chat_id: chatId,
+                    message_id: messageId,
+                    reply_markup: { inline_keyboard: keyboard }
+                }
+            );
+        }
+
+        // MULTFILM TANLASH
         else if (data.startsWith("cartoon_")) {
             const cartoonId = Number(data.split("_")[1]);
             const cartoon = cartoons.find(item => item.id === cartoonId);
@@ -260,13 +379,12 @@ bot.on("callback_query", async (query) => {
                 {
                     chat_id: chatId,
                     message_id: messageId,
-                    reply_markup: {
-                        inline_keyboard: buttons
-                    }
+                    reply_markup: { inline_keyboard: buttons }
                 }
             );
         }
 
+        // MULTFILM QISMINI TANLASH
         else if (data.startsWith("part_")) {
             const ids = data.split("_");
             const cartoonId = Number(ids[1]);
@@ -287,37 +405,35 @@ bot.on("callback_query", async (query) => {
                     message_id: messageId,
                     reply_markup: {
                         inline_keyboard: [
-                            [{
-                                text: "⬅️ Orqaga",
-                                callback_data: `cartoon_${cartoonId}`
-                            }],
-                            [{
-                                text: "❌ Yopish",
-                                callback_data: "close"
-                            }]
+                            [{ text: "⬅️ Orqaga", callback_data: `cartoon_${cartoonId}` }],
+                            [{ text: "❌ Yopish", callback_data: "close" }]
                         ]
                     }
                 }
             );
 
-            const key = `${chatId}_${messageId}`;
+            const videoMsg = await bot.sendVideo(chatId, part.video);
+            sentVideos[`${chatId}_${messageId}`] = videoMsg.message_id;
 
-            bot.sendVideo(chatId, part.video)
-                .then(videoMsg => {
-                    sentVideos[key] = videoMsg.message_id;
-                    console.log("Video yuborildi!");
-                })
-                .catch(error => {
-                    console.log("Video yuborishda xato:", error.message);
-                });
+            console.log("Multfilm videosi yuborildi!");
         }
 
         await bot.answerCallbackQuery(query.id);
 
     } catch (error) {
         console.log("Callback xatosi:", error.message);
+
+        try {
+            await bot.answerCallbackQuery(query.id, {
+                text: "Xatolik yuz berdi!",
+                show_alert: true
+            });
+        } catch (callbackError) {
+            console.log(callbackError.message);
+        }
     }
 });
+
 
 // CHANNEL POST - VIDEO ID AVTOMATIK SAQLASH
 bot.on("channel_post", (msg) => {
