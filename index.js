@@ -297,14 +297,16 @@ bot.on("callback_query", async (query) => {
                 return;
             }
 
-            await bot.editMessageText(
+            // Avval video yuboriladi
+            const videoMsg = await bot.sendVideo(chatId, movie.video);
+
+            const infoMsg = await bot.sendMessage(
+                chatId,
                 `🎬 ${movie.name}\n\n` +
                 `📅 Yili: ${movie.year}\n` +
                 `⭐ Reyting: ${movie.rating}/10\n\n` +
                 `📝 Tavsif: ${movie.description}`,
                 {
-                    chat_id: chatId,
-                    message_id: messageId,
                     reply_markup: {
                         inline_keyboard: [
                             [{ text: "⬅️ Orqaga", callback_data: "category_movies" }],
@@ -314,8 +316,9 @@ bot.on("callback_query", async (query) => {
                 }
             );
 
-            const videoMsg = await bot.sendVideo(chatId, movie.video);
-            sentVideos[`${chatId}_${messageId}`] = videoMsg.message_id;
+            sentVideos[`${chatId}_${infoMsg.message_id}`] = videoMsg.message_id;
+
+            sentVideos[`${chatId}_${query.message.message_id + 1}`] = videoMsg.message_id;
         }
 
         // YOPISH
