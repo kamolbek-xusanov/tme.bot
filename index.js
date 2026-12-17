@@ -22,10 +22,8 @@ app.use(express.json());
 
 const sentVideos = {};
 
-const adminIds = [
-    Number(process.env.ADMIN_ID),
-    8817582178
-];
+// ADMINLAR: .env dagi ADMIN_ID va ikkinchi akkaunt
+const adminIds = [Number(process.env.ADMIN_ID), 8817582178];
 
 const addMovieState = {};
 
@@ -79,8 +77,7 @@ bot.onText(/\/start/, async (msg) => {
 
 // ADMIN TEKSHIRUVI
 function isAdmin(msg) {
-    return adminIds.includes(msg.from?.id) &&
-           msg.chat.type === "private";
+    return adminIds.includes(msg.from?.id) && msg.chat.type === "private";
 }
 
 // ADMIN BUYRUQLARI UCHUN RUXSAT
@@ -128,13 +125,21 @@ bot.onText(/^\/list(?:@\w+)?$/, async (msg) => {
 
         let text = "🎬 BAZADAGI KINOLAR:\n\n";
 
-        movies.forEach((movie, index) => {
-            text +=
+        // Telegram limiti 4096 belgi, shuning uchun ro'yxat bo'lib yuboriladi
+        for (const [index, movie] of movies.entries()) {
+            const item =
                 `${index + 1}. ${movie.name}\n` +
                 `📅 Yil: ${movie.year}\n` +
                 `⭐ Reyting: ${movie.rating}/10\n` +
                 `🆔 ID: ${movie._id}\n\n`;
-        });
+
+            if (text.length + item.length > 4000) {
+                await bot.sendMessage(msg.chat.id, text);
+                text = "";
+            }
+
+            text += item;
+        }
 
         await bot.sendMessage(msg.chat.id, text);
 
